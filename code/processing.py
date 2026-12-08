@@ -1,18 +1,22 @@
 """Processing record for the running speed step (aind-data-schema v2)."""
 
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Union
 
 from aind_data_schema.components.identifiers import Code
-from aind_data_schema.core.processing import DataProcess, ProcessStage
+from aind_data_schema.core.processing import (
+    DataProcess,
+    Processing,
+    ProcessStage,
+)
 from aind_data_schema_models.process_names import ProcessName
 
 CODE_URL = "https://github.com/AllenNeuralDynamics/aind-running-speed-nwb"
-EXPERIMENTER = "AIND Scientific Computing"
-DATA_PROCESS_FILE = "running-nwb-packaging_data_process.json"
+CODE_VERSION = "v17.0"
+PROCESS_NAME = "Running speed NWB packaging"
+PROCESSING_FILE_PREFIX = "running-speed-nwb"
 
 
 def write_data_process(
@@ -22,7 +26,7 @@ def write_data_process(
     start_time: datetime,
     end_time: datetime,
 ) -> None:
-    """Write the step's DataProcess to output_dir.
+    """Write the step's Processing record to output_dir.
 
     Parameters
     ----------
@@ -31,7 +35,7 @@ def write_data_process(
     nwb_path : str or Path
         NWB file the step wrote; recorded by name.
     output_dir : str or Path
-        Directory for the DataProcess file.
+        Directory for the Processing file.
     start_time : datetime
         Step start.
     end_time : datetime
@@ -41,17 +45,22 @@ def write_data_process(
         metadata = json.loads(metadata)
     data_process = DataProcess(
         process_type=ProcessName.OTHER,
+        name=PROCESS_NAME,
         stage=ProcessStage.PROCESSING,
-        experimenters=[EXPERIMENTER],
+        experimenters=[],
         start_date_time=start_time.astimezone(),
         end_date_time=end_time.astimezone(),
         output_path=Path(nwb_path).name,
         code=Code(
             url=CODE_URL,
-            version=os.getenv("VERSION") or None,
+            version=CODE_VERSION,
             parameters=metadata,
         ),
-        notes="Bci behavior stimulus table",
     )
-    with open(Path(output_dir) / DATA_PROCESS_FILE, "w") as f:
-        f.write(data_process.model_dump_json(indent=4))
+    processing = Processing(
+        data_processes=[data_process],
+        dependency_graph={PROCESS_NAME: []},
+    )
+    processing.write_standard_file(
+        output_directory=Path(output_dir), prefix=PROCESSING_FILE_PREFIX
+    )
