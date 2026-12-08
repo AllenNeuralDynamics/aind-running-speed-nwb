@@ -14,8 +14,7 @@ import pynwb
 import utils
 from hdmf_zarr import NWBZarrIO
 from pynwb import NWBHDF5IO
-import base_nwb
-import core_metadata
+from aind_nwb_utils import utils as nwb_utils
 from processing import write_data_process
 import matplotlib.pyplot as plt
 
@@ -150,8 +149,8 @@ def add_running_speed_to_nwbfile(
         unit=units["rotation"],
     )
 
-    running_mod.add_data_interface(running_speed_timeseries)
-    running_mod.add_data_interface(rotation_timeseries)
+    running_mod.add(running_speed_timeseries)
+    running_mod.add(rotation_timeseries)
 
     return nwbfile
 
@@ -381,9 +380,7 @@ def run():
         nwb_path = result_nwb_path
     else:
         io_class = NWBZarrIO
-        nwb_file_obj = base_nwb.create_base_nwb_file(
-            core_metadata.load_session_metadata(input_behavior_dir.parent)
-        )
+        nwb_file_obj = nwb_utils.create_base_nwb_file(input_behavior_dir.parent)
         nwb_name = nwb_file_obj.session_id
         nwb_path = f"/results/{nwb_name}.nwb"
         with io_class(str(nwb_path), "w") as io:
