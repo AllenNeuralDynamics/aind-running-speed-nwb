@@ -2,8 +2,6 @@
 
 import argparse
 import logging
-import os
-import json
 from pathlib import Path
 from typing import Union
 from datetime import datetime as dt
@@ -16,10 +14,9 @@ import pynwb
 import utils
 from hdmf_zarr import NWBZarrIO
 from pynwb import NWBHDF5IO
-from aind_nwb_utils import utils as nwb_utils
-from aind_data_schema.core.processing import DataProcess
-from aind_data_schema.base import AindGeneric
-from aind_data_schema_models.process_names import ProcessName
+import base_nwb
+import core_metadata
+from processing import write_data_process
 import matplotlib.pyplot as plt
 
 
@@ -34,52 +31,6 @@ DEFAULT_RUNNING_SPEED_UNITS = {
 data_folder = Path("../data/")
 scratch_folder = Path("../scratch/")
 results_folder = Path("../results/")
-
-
-def write_data_process(
-    metadata: dict,
-    h5_path: Union[str, Path],
-    nwb_path: Union[str, Path],
-    output_dir: Union[str, Path],
-    start_time: dt,
-    end_time: dt,
-) -> None:
-    """Writes output metadata to plane processing.json
-
-    Parameters
-    ----------
-    metadata: dict
-        parameters from suite2p motion correction
-    h5_path: str
-        path to h5
-    nwb_path: str
-        path to the nwb
-    """
-    if isinstance(h5_path, Path):
-        h5_path = str(h5_path)
-    if isinstance(nwb_path, Path):
-        nwb_path = str(nwb_path)
-    if isinstance(metadata, str):
-        metadata = json.loads(metadata)
-    data_proc = DataProcess(
-        name=ProcessName.OTHER,
-        software_version=os.getenv("VERSION", ""),
-        start_date_time=start_time.isoformat(),
-        end_date_time=end_time.isoformat(),
-        parameters=AindGeneric(**metadata),
-        input_location=str(h5_path),
-        output_location=str(nwb_path),
-        code_url="https://github.com/AllenNeuralDynamics/"
-        "NWB-Packaging-Running-Capsule/code/",
-        code_version=os.getenv("VERSION", ""),
-        notes="Bci behavior stimulus table",
-    )
-    if isinstance(output_dir, str):
-        output_dir = Path(output_dir)
-    with open(
-        output_dir / "running-nwb-packaging_data_process.json", "w"
-    ) as f:
-        json.dump(json.loads(data_proc.model_dump_json()), f, indent=4)
 
 
 def extract_running_speeds(
@@ -430,7 +381,9 @@ def run():
         nwb_path = result_nwb_path
     else:
         io_class = NWBZarrIO
-        nwb_file_obj = nwb_utils.create_base_nwb_file(input_behavior_dir.parent)
+        nwb_file_obj = base_nwb.create_base_nwb_file(
+            core_metadata.load_session_metadata(input_behavior_dir.parent)
+        )
         nwb_name = nwb_file_obj.session_id
         nwb_path = f"/results/{nwb_name}.nwb"
         with io_class(str(nwb_path), "w") as io:
@@ -483,7 +436,6 @@ def run():
     )
     if velocities is None:
         write_data_process(
-            h5_path=sync_path,
             nwb_path=nwb_path,
             output_dir=results_folder,
             start_time=start_time,
@@ -505,7 +457,6 @@ def run():
     io.close()
     end_time = dt.now()
     write_data_process(
-        h5_path=sync_path,
         nwb_path=nwb_path,
         output_dir=results_folder,
         start_time=start_time,
