@@ -14,7 +14,6 @@ from aind_data_schema.core.processing import (
 from aind_data_schema_models.process_names import ProcessName
 
 CODE_URL = "https://github.com/AllenNeuralDynamics/aind-running-speed-nwb"
-CODE_VERSION = "v17.0"
 PROCESS_NAME = "Running speed NWB packaging"
 PROCESSING_FILE_PREFIX = "running-speed-nwb"
 
@@ -51,11 +50,7 @@ def write_data_process(
         start_date_time=start_time.astimezone(),
         end_date_time=end_time.astimezone(),
         output_path=Path(nwb_path).name,
-        code=Code(
-            url=CODE_URL,
-            version=CODE_VERSION,
-            parameters=metadata,
-        ),
+        code=Code(url=CODE_URL, parameters=metadata),
     )
     processing = Processing(
         data_processes=[data_process],
