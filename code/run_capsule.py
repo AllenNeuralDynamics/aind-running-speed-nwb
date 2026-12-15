@@ -78,10 +78,13 @@ def acquisition_name(input_dir: Path) -> Optional[str]:
 def configure_logging(input_dir: Path) -> None:
     """Emit JSON logs to stdout and CloudWatch, tagged with this step.
 
+    Python warnings are routed through logging, so they are emitted as JSON
+    lines too.
+
     Parameters
     ----------
     input_dir : Path
-        Capsule input directory, searched for the acquisition name.
+        Directory holding the raw asset, searched for the acquisition name.
     """
     fields = {"process_name": PROCESS_NAME}
     name = acquisition_name(input_dir)
@@ -91,6 +94,7 @@ def configure_logging(input_dir: Path) -> None:
     if pipeline_name:
         fields["pipeline_name"] = pipeline_name
     setup_logging(use_cloudwatch=True, model=fields)
+    logging.captureWarnings(True)
 
 
 def extract_running_speeds(
@@ -441,7 +445,7 @@ def run():
     use_input_nwb = args.use_input_nwb
     input_nwb_dir = data_folder / args.input_nwb_dir
     allow_skip = args.allow_skip.lower() in ('t','true')
-    configure_logging(data_folder)
+    configure_logging(input_behavior_dir.parent)
     logger.info("Stage started", extra={EVENT_TYPE_FIELD: STAGE_START})
 
     if args.use_input_nwb in ('t','T','true','True'):
