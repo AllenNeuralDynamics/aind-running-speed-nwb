@@ -1,9 +1,11 @@
 """top level run script"""
 
 import argparse
+import json
 import logging
+import os
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 from datetime import datetime as dt
 import shutil
 from itertools import chain
@@ -15,6 +17,7 @@ import utils
 from hdmf_zarr import NWBZarrIO
 from pynwb import NWBHDF5IO
 from aind_nwb_utils import utils as nwb_utils
+from log_schema.main import setup_logging
 from processing import write_data_process
 import matplotlib.pyplot as plt
 
@@ -30,6 +33,60 @@ DEFAULT_RUNNING_SPEED_UNITS = {
 data_folder = Path("../data/")
 scratch_folder = Path("../scratch/")
 results_folder = Path("../results/")
+
+PROCESS_NAME = "aind-running-speed-nwb"
+PIPELINE_NAME_ENV = "PIPELINE_NAME"
+DATA_DESCRIPTION_FILE = "data_description.json"
+
+logger = logging.getLogger(__name__)
+
+
+def acquisition_name(input_dir: Path) -> Optional[str]:
+    """Read the acquisition name from a mounted data_description.json.
+
+    Looks in ``input_dir`` and its immediate subdirectories only, so large
+    mounted assets are not walked.
+
+    Parameters
+    ----------
+    input_dir : Path
+        Capsule input directory.
+
+    Returns
+    -------
+    Optional[str]
+        The ``name`` field of the first readable data_description.json, or
+        None when there is none.
+    """
+    candidates = [input_dir / DATA_DESCRIPTION_FILE] + sorted(
+        input_dir.glob(f"*/{DATA_DESCRIPTION_FILE}")
+    )
+    for path in candidates:
+        try:
+            name = json.loads(path.read_text()).get("name")
+        except (OSError, ValueError):
+            continue
+        if name:
+            return str(name)
+    return None
+
+
+def configure_logging(input_dir: Path) -> None:
+    """Emit JSON logs to stdout and CloudWatch, tagged with this step.
+
+    Parameters
+    ----------
+    input_dir : Path
+        Capsule input directory, searched for the acquisition name.
+    """
+    fields = {"process_name": PROCESS_NAME}
+    name = acquisition_name(input_dir)
+    if name:
+        fields["acquisition_name"] = name
+    pipeline_name = os.getenv(PIPELINE_NAME_ENV)
+    if pipeline_name:
+        fields["pipeline_name"] = pipeline_name
+    setup_logging(use_cloudwatch=True, model=fields)
 
 
 def extract_running_speeds(
@@ -78,8 +135,16 @@ def extract_running_speeds(
         angular_velocity, radius
     )
 
-    print("lengths of start times:",len(start_times),"end times",len(end_times))
-    print("velocity:",len(linear_velocity),"rotation:",len(dx_rad))
+    logger.info(
+        "Lengths of start times: %d, end times: %d",
+        len(start_times),
+        len(end_times),
+    )
+    logger.info(
+        "Lengths of velocity: %d, rotation: %d",
+        len(linear_velocity),
+        len(dx_rad),
+    )
 
     df = pd.DataFrame(
         {
@@ -238,16 +303,20 @@ def get_running_data(
     )
 
     num_raw_timestamps = len(frame_times)
-    logging.info(num_raw_timestamps)
+    logger.info("Raw frame timestamps: %d", num_raw_timestamps)
     trimmed_times = utils.trim_discontiguous_times(frame_times)
-    logging.info(len(trimmed_times))
+    logger.info("Trimmed frame timestamps: %d", len(trimmed_times))
 
     dx_deg = utils.running_from_stim_file(stim_file, "dx", num_raw_timestamps)
 
-    print('Input lengths of dx_deg:',len(dx_deg),'and frame_times',len(frame_times))
+    logger.info(
+        "Input lengths of dx_deg: %d, frame_times: %d",
+        len(dx_deg),
+        len(frame_times),
+    )
 
     if allow_skip and not np.any(np.nan_to_num(dx_deg, nan=0.0)):
-        logging.info(
+        logger.info(
             "No non-zero running data found; leaving the output NWB unmodified."
         )
         return None, None
@@ -257,7 +326,13 @@ def get_running_data(
 
     for i in range(1, 4):
         if len(dx_deg)+i == num_raw_timestamps:
-            print(f"There are {len(frame_times)} frame times and {len(dx_deg)} rotation times. Trimming {i} frame time(s)")
+            logger.info(
+                "There are %d frame times and %d rotation times. "
+                "Trimming %d frame time(s)",
+                len(frame_times),
+                len(dx_deg),
+                i,
+            )
             num_raw_timestamps -= i
             frame_times = frame_times[:-i]
             break
@@ -277,16 +352,20 @@ def get_running_data(
 
     assert len(frame_times) > 0 and any(frame_times), "No real values for frame times"
     if len(dx_deg) == 0 or not any(dx_deg):
-        print("No real values for rotation samples, not packaging running")
+        logger.info("No real values for rotation samples, not packaging running")
         return None, None
 
     if len(vsig) == len(frame_times)+1:
-        print("one extra frame time; truncating wheel measurements by 1")
+        logger.info("One extra frame time; truncating wheel measurements by 1")
         vsig = vsig[:-1]
         vin = vin[:-1]
         dx_deg = dx_deg[:-1]
 
-    print('Final lengths of dx_deg:',len(dx_deg),'and frame_times',len(frame_times))
+    logger.info(
+        "Final lengths of dx_deg: %d, frame_times: %d",
+        len(dx_deg),
+        len(frame_times),
+    )
 
     velocities = extract_running_speeds(
         frame_times=frame_times,
@@ -358,9 +437,10 @@ def run():
     use_input_nwb = args.use_input_nwb
     input_nwb_dir = data_folder / args.input_nwb_dir
     allow_skip = args.allow_skip.lower() in ('t','true')
+    configure_logging(data_folder)
 
     if args.use_input_nwb in ('t','T','true','True'):
-        print('INPUT NWB DIR', input_nwb_dir)
+        logger.info("Input NWB dir: %s", input_nwb_dir)
         assert input_nwb_dir.exists(), "Input NWB Dir does not exist"
         nwb_path = next(chain(
             input_nwb_dir.rglob("*.nwb"),
@@ -385,15 +465,15 @@ def run():
         nwb_path = f"/results/{nwb_name}.nwb"
         with io_class(str(nwb_path), "w") as io:
             io.write(nwb_file_obj)
-    print("Using NWB:", nwb_path)
+    logger.info("Using NWB: %s", nwb_path)
 
-    print("INPUT BEHAVIOR DIR", input_behavior_dir)
+    logger.info("Input behavior dir: %s", input_behavior_dir)
     assert input_behavior_dir.exists(), "Input  Dir does not exist"
     sync_paths = list(input_behavior_dir.rglob("*.h5"))
     if len(sync_paths) == 0:
         sync_paths = list(input_behavior_dir.rglob("*.sync"))
     sync_path = sync_paths[0]
-    print("Using sync:", sync_path)
+    logger.info("Using sync: %s", sync_path)
 
     stim_pkl_files = [
         p for p in input_behavior_dir.iterdir() if p.name.endswith(".stim.pkl")
@@ -420,11 +500,7 @@ def run():
             pkl_path = behavior_pkl_files[0]
     else:
         pkl_path = stim_pkl_files[0]
-    print("Using pkl:", pkl_path)
-
-    logging.info(
-        f"pkl file: {pkl_path},\nsync file: {sync_path},\nnwb file: {nwb_path}"
-    )
+    logger.info("Using pkl: %s", pkl_path)
     stim_file = pd.read_pickle(str(pkl_path))
     sync_dataset = utils.load_sync(str(sync_path))
 
@@ -442,7 +518,7 @@ def run():
                 "skip_reason": "No non-zero running data found",
             },
         )
-        logging.info("Running speed packaging skipped successfully.")
+        logger.info("Running speed packaging skipped successfully")
         return
 
     io = io_class(str(nwb_path), "r+")
@@ -465,7 +541,7 @@ def run():
         },
     )
     plot_running(nwb_path, io_class)
-    logging.info("Running speed packaging completed successfully.")
+    logger.info("Running speed packaging completed successfully")
 
 
 if __name__ == "__main__":

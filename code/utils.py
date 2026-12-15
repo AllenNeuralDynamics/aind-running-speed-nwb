@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple, Union
 
@@ -6,6 +7,8 @@ import numpy as np
 import pandas as pd
 import re
 import warnings
+
+logger = logging.getLogger(__name__)
 
 DEGREES_TO_RADIANS = np.pi / 180.0
 
@@ -36,7 +39,7 @@ def running_from_stim_file(stim_file, key, expected_length):
     ):
         return stim_file["items"]["foraging"]["encoders"][0][key][:]
     if key in stim_file:
-        print("key in stim file is:", key)
+        logger.info("Key in stim file is: %s", key)
         return stim_file[key][:]
 
     warnings.warn(f"unable to read {key} from this stimulus file")
@@ -101,7 +104,7 @@ def get_edges(
     if isinstance(keys, str):
         keys = [keys]
 
-    print(keys)
+    logger.info("Stim file keys: %s", keys)
 
     for line in keys:
         try:
@@ -368,13 +371,23 @@ def _reconstruct_encoder_from_logger(logger_rows, total_frames=None, radius=None
             elif start_time_pattern.match(val):
                 # We save the start frame to align timestamps later 
                 global_ref_timestamps = float(row.get('Timestamp'))
-                print("Found START marker at frame %d for encoder reconstruction, timestamp %s" % (frame, global_ref_timestamps))
+                logger.info(
+                    "Found START marker at frame %d for encoder "
+                    "reconstruction, timestamp %s",
+                    frame,
+                    global_ref_timestamps,
+                )
             elif end_time_pattern.match(val):
-                print("Found END marker at frame %d for encoder reconstruction" % frame) 
+                logger.info(
+                    "Found END marker at frame %d for encoder reconstruction",
+                    frame,
+                )
                 end_session = float(row.get('Timestamp'))
 
         except Exception:
-            print("Error parsing logger row for encoder reconstruction: %s" % row)
+            logger.warning(
+                "Error parsing logger row for encoder reconstruction: %s", row
+            )
             continue
 
     # Determine number of frames to allocate
@@ -404,7 +417,7 @@ def _reconstruct_encoder_from_logger(logger_rows, total_frames=None, radius=None
     in_evt_count = 0
     not_evt_count = 0
 
-    print("n frames!",n_frames)
+    logger.info("Number of frames: %d", n_frames)
     for f in range(n_frames):
         evt = events_by_frame.get(f)
         if evt:
@@ -465,7 +478,12 @@ def _reconstruct_encoder_from_logger(logger_rows, total_frames=None, radius=None
         kept_frames = ((timestamps_float >= float(global_ref_timestamps)) &
                         (timestamps_float <= float(end_session)))
         n_kept = np.sum(kept_frames)
-        print("Trimming encoder arrays from %d to %d frames based on START/END timestamps" % (n_frames, n_kept))
+        logger.info(
+            "Trimming encoder arrays from %d to %d frames based on START/END "
+            "timestamps",
+            n_frames,
+            n_kept,
+        )
         dx = dx[kept_frames]
         degrees = degrees[kept_frames]
         vin = vin[kept_frames]
