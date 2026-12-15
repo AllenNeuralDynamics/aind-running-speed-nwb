@@ -1,0 +1,13 @@
+{
+	"version": 1,
+	"attached_datasets": [
+		{
+			"id": "f356aec7-6730-45ae-9df2-ba8c4fe3c777",
+			"mount": "session"
+		},
+		{
+			"id": "02964158-cc9d-452c-92c7-226094d56795",
+			"mount": "nwb"
+		}
+	]
+}
