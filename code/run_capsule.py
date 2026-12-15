@@ -37,6 +37,10 @@ results_folder = Path("../results/")
 PROCESS_NAME = "aind-running-speed-nwb"
 PIPELINE_NAME_ENV = "PIPELINE_NAME"
 DATA_DESCRIPTION_FILE = "data_description.json"
+EVENT_TYPE_FIELD = "event_type"
+STAGE_START = "stage_start"
+STAGE_COMPLETE = "stage_complete"
+STAGE_ERROR = "stage_error"
 
 logger = logging.getLogger(__name__)
 
@@ -438,6 +442,7 @@ def run():
     input_nwb_dir = data_folder / args.input_nwb_dir
     allow_skip = args.allow_skip.lower() in ('t','true')
     configure_logging(data_folder)
+    logger.info("Stage started", extra={EVENT_TYPE_FIELD: STAGE_START})
 
     if args.use_input_nwb in ('t','T','true','True'):
         logger.info("Input NWB dir: %s", input_nwb_dir)
@@ -518,7 +523,10 @@ def run():
                 "skip_reason": "No non-zero running data found",
             },
         )
-        logger.info("Running speed packaging skipped successfully")
+        logger.info(
+            "Running speed packaging skipped successfully",
+            extra={EVENT_TYPE_FIELD: STAGE_COMPLETE},
+        )
         return
 
     io = io_class(str(nwb_path), "r+")
@@ -541,8 +549,17 @@ def run():
         },
     )
     plot_running(nwb_path, io_class)
-    logger.info("Running speed packaging completed successfully")
+    logger.info(
+        "Running speed packaging completed successfully",
+        extra={EVENT_TYPE_FIELD: STAGE_COMPLETE},
+    )
 
 
 if __name__ == "__main__":
-    run()
+    try:
+        run()
+    except Exception:
+        logger.exception(
+            "Stage failed", extra={EVENT_TYPE_FIELD: STAGE_ERROR}
+        )
+        raise
